@@ -72,13 +72,16 @@ function videosOf(tweet: SyndicationTweet, quotedFrom?: string): MediaItem[] {
       .filter((v) => v.content_type === "video/mp4")
       .map((v) => ({ url: v.url, bitrate: v.bitrate }));
     const duration = media.video_info?.duration_millis;
+    const isGif = media.type === "animated_gif";
     return {
       id: `${tweet.id_str}-${index + 1}`,
-      label: itemLabel(media.type === "animated_gif", quotedFrom),
+      label: itemLabel(isGif, quotedFrom),
       coverUrl: media.media_url_https,
       durationSeconds: duration && duration > 0 ? duration / 1000 : undefined,
       width: size.width && size.width > 0 ? size.width : undefined,
       height: size.height && size.height > 0 ? size.height : undefined,
+      // Los GIF de X son MP4 sin pista de audio.
+      hasAudio: isGif ? false : undefined,
       variants: twimgVariants(formats, size),
     };
   });

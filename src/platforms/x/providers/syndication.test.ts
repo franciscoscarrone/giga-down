@@ -86,6 +86,7 @@ describe("syndication: normalización", () => {
     const media = await resolve();
 
     expect(media.items.map((i) => i.label)).toEqual(["GIF", "Cita de @otro"]);
+    expect(media.items.map((i) => i.hasAudio)).toEqual([false, undefined]);
   });
 
   it("selecciona el video que pide /video/N contando las fotos", async () => {

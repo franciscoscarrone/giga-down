@@ -78,11 +78,14 @@ function toItem(video: FxVideo, fallbackId: string, quotedFrom?: string): MediaI
   const h264 = mp4.filter((f) => !f.codec || f.codec === "h264");
   const formats = h264.length ? h264 : mp4.length ? mp4 : [{ url: video.url }];
 
+  const isGif = video.type === "gif";
   return {
     id: video.id ?? fallbackId,
-    label: itemLabel(video.type === "gif", quotedFrom),
+    label: itemLabel(isGif, quotedFrom),
     coverUrl: video.thumbnail_url ?? undefined,
     durationSeconds: positive(video.duration),
+    // Los GIF de X son MP4 sin pista de audio.
+    hasAudio: isGif ? false : undefined,
     width: positiveInt(video.width),
     height: positiveInt(video.height),
     variants: twimgVariants(formats, video),

@@ -67,6 +67,7 @@ describe("fxtwitter: normalización", () => {
     expect(media.title).toBe("");
     expect(media.author.username).toBe("BAKKOOONN");
     expect(media.items.map((i) => i.label)).toEqual(["GIF", "Cita de @criterionchannl"]);
+    expect(media.items.map((i) => i.hasAudio)).toEqual([false, undefined]);
     expect(media.items[0]?.variants).toEqual([
       expect.objectContaining({
         quality: "sd",
