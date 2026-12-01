@@ -30,22 +30,32 @@ export function downloadOrder(
   return selected ? [selected, ...others] : others;
 }
 
-export function buildFilename(media: MediaResult, item: MediaItem, variant: MediaVariant): string {
-  // En un post con varios videos, el número distingue cada archivo.
+/**
+ * "tiktok-usuario-id[-n][-extras]": en un post con varios videos, el número distingue cada
+ * archivo. Solo letras, números, punto, guion y guion bajo.
+ */
+export function filenameBase(
+  media: MediaResult,
+  item: MediaItem,
+  ...extras: (string | undefined)[]
+): string {
   const position = media.items.length > 1 ? media.items.indexOf(item) + 1 : 0;
   const parts = [
     media.platform,
     media.author.username,
     media.id,
     position ? String(position) : undefined,
-    variant.quality,
-    variant.watermark ? "marca" : undefined,
+    ...extras,
   ];
-  const base = parts
+  return parts
     .filter(Boolean)
     .join("-")
     .toLowerCase()
     .replace(/[^a-z0-9._-]+/g, "_");
+}
+
+export function buildFilename(media: MediaResult, item: MediaItem, variant: MediaVariant): string {
+  const base = filenameBase(media, item, variant.quality, variant.watermark ? "marca" : undefined);
   return `${base}.mp4`;
 }
 
