@@ -2,8 +2,8 @@
 
 Descargador personal de videos sin marca de agua. Pegás (o compartís) el link de un video de
 **TikTok**, de un post de **X** (ex Twitter) o de un reel o video de **Instagram** y la app te
-devuelve el video listo para guardar en el celular o la compu. No hace falta decir de qué red es:
-se detecta por el link.
+devuelve el video listo para guardar en el celular o la compu, o **solo el audio en MP3**. No
+hace falta decir de qué red es: se detecta por el link.
 
 > **Uso personal.** No se publica ni se promociona. Respetá los derechos de autor de lo que
 > descargás y los términos de cada plataforma.
@@ -29,6 +29,9 @@ se detecta por el link.
 4. El navegador baja el archivo **directo del CDN** de la plataforma. El video nunca pasa por
    Vercel (las funciones tienen un límite de 4,5 MB por respuesta y un video de 20 s ya pesa
    ~5 MB): la API solo devuelve un JSON chico.
+5. Si elegís **Solo audio (MP3)**, el navegador baja el video igual y le saca el audio en el
+   dispositivo: lo decodifica con Web Audio y lo pasa a MP3 en un Web Worker. Tampoco pasa nada
+   por Vercel.
 
 ```mermaid
 flowchart LR
@@ -78,6 +81,8 @@ src/
       index.ts               Plataforma Instagram: la página primero, Snapsave después
   lib/                       Utilidades: auth, env, respuestas de la API, throttle, formato
     client/                  Solo navegador: llamada a la API, descarga, historial, preferencias
+      audio.ts               Solo audio: decodifica el audio del MP4 y coordina el worker de MP3
+      mp3.ts                 Codificación a MP3 con LAME (solo la carga el worker)
   components/                UI (cliente)
   hooks/                     Hooks de estado del cliente (localStorage vía useSyncExternalStore)
 ```
@@ -396,6 +401,30 @@ Lo que no estaba definido de entrada y decidí durante el desarrollo:
   (titulares y marca).
 - **Tamaños en unidades decimales** (1 MB = 1.000.000 bytes), como los muestran iOS y Android.
 
+### Solo audio (MP3)
+
+- **En el dispositivo, sin servidor.** Se baja el MP4 como siempre (ya llegaba entero al
+  navegador), `decodeAudioData` le saca el audio y un Web Worker lo codifica a MP3 de 128 kbps con
+  [`@breezystack/lamejs`](https://www.npmjs.com/package/@breezystack/lamejs) (LAME en JavaScript,
+  LGPL-3.0). Hacerlo en Vercel se descartó: el límite de 4,5 MB por respuesta corta a los ~4,5 min
+  de MP3, cobra CPU y el video pasaría por el servidor.
+- **Qué audio trae cada red** (medido en diciembre de 2026): los tres CDN mandan AAC estéreo a
+  44,1 kHz dentro del MP4. TikTok e Instagram, ~64 kbps en todas las calidades. X sube el audio con
+  la calidad del video (32, 64 y 128 kbps en baja, estándar y HD), así que para el MP3 se baja la
+  variante más liviana desde HD para arriba (`audioSourceVariant`). Un MP3 de 128 kbps no pierde
+  nada que se note.
+- **No se usa el MP3 que ya da tikwm** (`music`): es el "sonido" de TikTok, que no siempre es el
+  audio del video. Si alguien habla arriba de una canción, ese MP3 trae solo la canción.
+- **LAME solo en el worker.** `mp3-protocol.ts` (lo que comparten el hilo principal y el worker) no
+  lo importa, así que la librería (~56 KB comprimida) se baja recién al convertir.
+- **Por bloques de ~6,7 s**, y el hilo principal espera la respuesta del worker antes de mandar el
+  siguiente: así no se acumulan copias del audio en memoria y la barra muestra el avance.
+- **Tope de 10 minutos.** El audio decodificado ocupa ~21 MB por minuto (estéreo, 32 bits); más
+  largo, un iPhone puede cerrar la pestaña. Arriba del tope la opción no aparece y la ayuda lo
+  explica. Sin pista de audio (`hasAudio: false`: GIFs de X, reels sin sonido) tampoco aparece.
+- **iPhone:** el MP3 se ofrece con la hoja de Compartir (botón **Guardar MP3** → Guardar en
+  Archivos); Fotos no acepta audio. En Android y escritorio va a Descargas.
+
 ### X (ex Twitter)
 
 - **Cómo lo resuelven los descargadores de X.** La mayoría (cobalt, yt-dlp y los sitios
@@ -419,7 +448,8 @@ Lo que no estaba definido de entrada y decidí durante el desarrollo:
 - **Posts con varios videos:** la tarjeta muestra un selector ("Video 1 · 2 · 3"). Si el link
   trae `/video/N`, arranca en ese (X numera fotos y videos juntos, así que se cuenta igual).
 - **Citas:** si el post cita a otro con video, ese video se suma al selector con la etiqueta
-  "Cita de @usuario". Los GIF de X son MP4 y se bajan como video, con la etiqueta "GIF".
+  "Cita de @usuario". Los GIF de X son MP4 y se bajan como video, con la etiqueta "GIF". No
+  tienen pista de audio: no ofrecen MP3 y la tarjeta dice "Audio: no tiene".
 - **Sin "marca de agua" en los textos de X:** X no la pone, así que el botón dice "Descargar
   video". Por eso cada plataforma declara `watermarked`.
 - **Detección en el campo:** mientras pegás o escribís, el ícono a la izquierda pasa a ser el de
@@ -510,6 +540,12 @@ Lo que no estaba definido de entrada y decidí durante el desarrollo:
   avisa y ofrece buscarlo de nuevo.
 - **Solo videos (y GIFs de X).** Las publicaciones de fotos (carruseles de TikTok, fotos de X e
   Instagram) no están soportadas todavía: la app avisa "Esa publicación no tiene video".
+- **Pasar a MP3 tarda.** LAME en JavaScript convierte a ~6 veces la velocidad real en Chrome de
+  escritorio (un reel de 49 s, ~8 s) y puede ser más lento en un celular. Además hay que bajar el
+  video entero: con lo que tenemos no hay forma de pedir solo el audio.
+- **MP3 sin probar en iPhone ni Android reales.** Se probó en Chrome de escritorio con las tres
+  redes. Si Safari no pudiera decodificar el audio de un MP4, la app muestra "No se pudo leer el
+  audio de este video"; el arreglo sería separar la pista AAC del MP4 antes de decodificarla.
 - **HD en H.265:** puede no reproducirse en Windows sin la extensión HEVC, en Firefox o en
   Android viejos. Para esos casos está Estándar.
 - **iOS no tiene share target** para apps web: se usa el Atajo, que abre Safari.
